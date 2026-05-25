@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Open3SDCM WASM - 3Shape DCM 在线转换器</title>
+    
+    <!-- Premium Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet">
+    
+    <!-- JSZip for Zip extraction -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Three.js for 3D rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #080710;
+            --card-bg: rgba(255, 255, 255, 0.05);
+            --border-color: rgba(255, 255, 255, 0.1);
+            --primary-glow: #00f2fe;
+            --secondary-glow: #4facfe;
+            --text-color: #ffffff;
+            --text-muted: #8b9bb4;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+        }
+
+        /* 3D Canvas Background */
+        #canvas-container {
+            flex: 1;
+            height: 100%;
+            position: relative;
+        }
+
+        /* Ambient background glow */
+        .ambient-glow {
+            position: absolute;
+            width: 600px;
+            height: 600px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(79, 172, 254, 0.15) 0%, rgba(0, 242, 254, 0) 70%);
+            top: 50%;
+            left: 50%;
+            transform: translate(-translate(-50%, -50%));
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* Control Sidebar */
+        .sidebar {
+            width: 420px;
+            height: 100%;
+            background: rgba(10, 10, 18, 0.85);
+            backdrop-filter: blur(25px);
+            border-left: 1px solid var(--border-color);
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            padding: 40px 30px;
+            overflow-y: auto;
+            box-shadow: -10px 0 30px rgba(0, 0, 0, 0.5);
+        }
+
+        header h1 {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 2.2rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--primary-glow), var(--secondary-glow));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 8px;
+            letter-spacing: -1px;
+        }
+
+        header p {
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            line-height: 1.5;
+            margin-bottom: 30px;
+        }
+
+        /* Drag and Drop Zone */
+        .dropzone {
+            width: 100%;
+            height: 180px;
+            border: 2px dashed rgba(79, 172, 254, 0.4);
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.02);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            position: relative;
+            margin-bottom: 25px;
+            overflow: hidden;
+        }
+
+        .dropzone:hover {
+            border-color: var(--primary-glow);
+            background: rgba(0, 242, 254, 0.03);
+            box-shadow: 0 0 20px rgba(0, 242, 254, 0.1);
+        }
+
+        .dropzone-active {
+            border-color: var(--primary-glow);
+            background: rgba(0, 242, 254, 0.08) !important;
+            transform: scale(0.98);
+        }
+
+        .dropzone svg {
+            width: 48px;
+            height: 48px;
+            stroke: var(--secondary-glow);
+            margin-bottom: 12px;
+            transition: transform 0.3s ease;
+        }
+
+        .dropzone:hover svg {
+            transform: translateY(-5px);
+        }
+
+        .dropzone span {
+            font-size: 1rem;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .dropzone small {
+            color: var(--text-muted);
+            font-size: 0.8rem;
+        }
+
+        /* Status and Info Panel */
+        .info-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            margin-bottom: 25px;
+            display: none;
+        }
+
+        .info-card h3 {
+            font-size: 1rem;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: var(--secondary-glow);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            padding-bottom: 8px;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9rem;
+            margin-bottom: 8px;
+        }
+
+        .info-row span:first-child {
+            color: var(--text-muted);
+        }
+
+        .info-row span:last-child {
+            font-weight: 600;
+        }
+
+        /* Actions buttons */
+        .btn-group {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 12px;
+            margin-top: auto;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 14px 20px;
+            border-radius: 12px;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.95rem;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--secondary-glow) 0%, var(--primary-glow) 100%);
+            color: #000;
+            box-shadow: 0 4px 15px rgba(0, 242, 254, 0.3);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 242, 254, 0.4);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-color);
+            border: 1px solid var(--border-color);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+            box-shadow: none !important;
+        }
+
+        /* Loading SpinnerOverlay */
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(8, 7, 16, 0.7);
+            backdrop-filter: blur(10px);
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .loading-active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 3px solid rgba(79, 172, 254, 0.1);
+            border-radius: 50%;
+            border-top-color: var(--primary-glow);
+            animation: spin 1s ease-in-out infinite;
+            margin-bottom: 16px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        #loading-text {
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Viewport -->
+    <div id="canvas-container">
+        <div class="ambient-glow"></div>
+        <div class="loading-overlay" id="loading">
+            <div class="spinner"></div>
+            <div id="loading-text">正在加载 WebAssembly 模块...</div>
+        </div>
+    </div>
+
+    <!-- Sidebar Controls -->
+    <div class="sidebar">
+        <header>
+            <h1>Open3SDCM</h1>
+            <p>基于高度优化的 WebAssembly 驱动。无需上传服务器，在浏览器端直接解包 3Shape DCM 文件，极速还原 3D 口腔网格。</p>
+        </header>
+
+        <!-- Dropzone -->
+        <div class="dropzone" id="dropzone">
+            <input type="file" id="file-input" accept=".dcm" style="display: none;">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>
+            </svg>
+            <span>拖拽 3Shape .dcm 文件</span>
+            <small>或者 点击此区域浏览选择文件</small>
+        </div>
+
+        <!-- Info Card -->
+        <div class="info-card" id="info-card">
+            <h3>网格元数据信息</h3>
+            <div class="info-row">
+                <span>文件名</span>
+                <span id="meta-filename">-</span>
+            </div>
+            <div class="info-row">
+                <span>加密架构 (Schema)</span>
+                <span id="meta-schema">-</span>
+            </div>
+            <div class="info-row">
+                <span>顶点数量 (Vertices)</span>
+                <span id="meta-vertices">-</span>
+            </div>
+            <div class="info-row">
+                <span>面片数量 (Facets)</span>
+                <span id="meta-facets">-</span>
+            </div>
+            <div class="info-row">
+                <span>渲染时间 (WASM)</span>
+                <span id="meta-time">-</span>
+            </div>
+        </div>
+
+        <!-- Action Group -->
+        <div class="btn-group">
+            <button class="btn btn-primary" id="btn-export-stl" disabled>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                下载 STL 网格 (Binary)
+            </button>
+            <button class="btn btn-secondary" id="btn-export-obj" disabled>
+                下载 OBJ 网格 (Ascii)
+            </button>
+            <button class="btn btn-secondary" id="btn-export-ply" disabled>
+                下载 PLY 网格 (Ascii)
+            </button>
+        </div>
+    </div>
+
+    <!-- Integrate JavaScript and WASM load -->
+    <script>
+        // Init 3D Scene
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x080710);
+        
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+        camera.position.set(0, 0, 150);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // Grid and Lighting
+        const gridHelper = new THREE.GridHelper(200, 50, 0x4facfe, 0x222233);
+        gridHelper.position.y = -40;
+        scene.add(gridHelper);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight1.position.set(1, 1, 1).normalize();
+        scene.add(dirLight1);
+
+        const dirLight2 = new THREE.DirectionalLight(0x00f2fe, 0.3);
+        dirLight2.position.set(-1, -1, -1).normalize();
+        scene.add(dirLight2);
+
+        // Resize window listener
+        window.addEventListener('resize', () => {
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        // Animation Loop
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // Global Mesh Objects
+        let currentMeshObject = null;
+        let decodedVerticesArray = null;
+        let decodedIndicesArray = null;
+        let decodedUVsArray = null;
+        let meshColorInfo = { hasColor: false, colorVal: 0 };
+        let activeFilename = "mesh";
+
+        // Load WASM Module
+        var Module = {
+            onRuntimeInitialized: function() {
+                if (!dcmDecoder && Module.DCMDecoder) {
+                    try {
+                        dcmDecoder = new Module.DCMDecoder();
+                        loadingOverlay.classList.remove('loading-active');
+                        console.log('Open3SDCM WASM module loaded dynamically via onRuntimeInitialized.');
+                        if (wasmReadyResolve) { wasmReadyResolve(); wasmReadyResolve = null; }
+                    } catch (e) {
+                        console.error('Failed to instantiate DCMDecoder from global Module:', e);
+                        if (wasmReadyReject) { wasmReadyReject(e); wasmReadyReject = null; }
+                    }
+                }
+            }
+        };
+        let dcmDecoder = null;
+        let wasmReadyResolve = null;
+        let wasmReadyReject = null;
+        const wasmReady = new Promise((resolve, reject) => {
+            wasmReadyResolve = resolve;
+            wasmReadyReject = reject;
+        });
+
+        const loadingOverlay = document.getElementById('loading');
+        const loadingText = document.getElementById('loading-text');
+
+        // Helper: Convert Base64 string to Uint8Array
+        function base64ToBytes(base64) {
+            const binaryString = atob(base64.replace(/\s/g, ''));
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes;
+        }
+
+        // On WASM Loaded callback
+        window.addEventListener('DOMContentLoaded', () => {
+            // Load Emscripten script dynamically
+            const script = document.createElement('script');
+            script.src = 'open3sdcm.js';
+            script.onload = () => {
+                // Dual compatibility check:
+                // 1. If modularized with EXPORT_NAME="createOpen3SDCMModule"
+                if (typeof createOpen3SDCMModule === 'function') {
+                    createOpen3SDCMModule().then(wasmModule => {
+                        Module = wasmModule;
+                        dcmDecoder = new Module.DCMDecoder();
+                        loadingOverlay.classList.remove('loading-active');
+                        console.log('Open3SDCM WASM module loaded successfully (Modularized).');
+                        if (wasmReadyResolve) { wasmReadyResolve(); wasmReadyResolve = null; }
+                    }).catch(err => {
+                        console.error('WASM initialization failed', err);
+                        loadingText.innerText = "模块加载失败，请确保使用 build_wasm.bat 编译了 JS / WASM";
+                        if (wasmReadyReject) { wasmReadyReject(err); wasmReadyReject = null; }
+                    });
+                } else {
+                    // 2. If non-modularized (Global Module fallback)
+                    // If it was already initialized before script onload finished
+                    if (Module.DCMDecoder) {
+                        dcmDecoder = new Module.DCMDecoder();
+                        loadingOverlay.classList.remove('loading-active');
+                        console.log('Open3SDCM WASM module loaded successfully (Global Fallback).');
+                        if (wasmReadyResolve) { wasmReadyResolve(); wasmReadyResolve = null; }
+                    } else {
+                        console.log('Script loaded, waiting for WASM runtime initialization...');
+                        // Will be resolved automatically in Module.onRuntimeInitialized
+                    }
+                }
+            };
+            script.onerror = () => {
+                loadingText.innerText = "未找到 open3sdcm.js 文件，请先通过 build_wasm.bat 编译 C++ 核心！";
+            };
+            document.body.appendChild(script);
+        });
+
+        // Setup dropzone UI triggers
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('file-input');
+
+        dropzone.addEventListener('click', () => fileInput.click());
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('dropzone-active');
+        });
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('dropzone-active');
+        });
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('dropzone-active');
+            if (e.dataTransfer.files.length > 0) {
+                processDcmFile(e.dataTransfer.files[0]);
+            }
+        });
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                processDcmFile(e.target.files[0]);
+            }
+        });
+
+        // Master parser and pipeline processor
+        async function processDcmFile(file) {
+            activeFilename = file.name.replace(/\.[^/.]+$/, "");
+            loadingText.innerText = "正在读取并在浏览器内解压 DCM 文件...";
+            loadingOverlay.classList.add('loading-active');
+
+            const startTime = performance.now();
+
+            try {
+                // Wait for WASM module to be ready before using dcmDecoder
+                if (!dcmDecoder) {
+                    loadingText.innerText = "等待 WebAssembly 模块加载完成...";
+                    await wasmReady;
+                }
+                // 1. Read file signature to check if it is a Zip file
+                const isZip = await new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        const arr = new Uint8Array(e.target.result).subarray(0, 4);
+                        let header = "";
+                        for (let i = 0; i < arr.length; i++) {
+                            header += String.fromCharCode(arr[i]);
+                        }
+                        resolve(header === "PK\x03\x04");
+                    };
+                    reader.onerror = () => resolve(false);
+                    reader.readAsArrayBuffer(file.slice(0, 4));
+                });
+
+                let xmlText = "";
+                if (isZip) {
+                    loadingText.innerText = "正在读取并在浏览器内解压压缩的 DCM 文件...";
+                    const zip = await JSZip.loadAsync(file);
+                    let hpsFile = null;
+                    zip.forEach((relativePath, zipEntry) => {
+                        if (relativePath.endsWith('.hps') || relativePath.toLowerCase().endsWith('.xml')) {
+                            hpsFile = zipEntry;
+                        }
+                    });
+                    if (!hpsFile) {
+                        throw new Error("DCM (Zip) 内部未找到有效的 XML 配置文件。");
+                    }
+                    xmlText = await hpsFile.async("string");
+                } else {
+                    loadingText.innerText = "正在读取 DCM 文本 XML 配置文件...";
+                    xmlText = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = (e) => resolve(e.target.result);
+                        reader.onerror = (e) => reject(new Error("读取文本失败"));
+                        reader.readAsText(file);
+                    });
+                }
+
+                // 2. Parse XML using DOMParser
+                loadingText.innerText = "正在解析 XML 元数据并提取编码流...";
+                const parser = new DOMParser();
+                const xmlDoc = parser.parseFromString(xmlText, "text/xml");
+
+                // Check schema (case-insensitive fallback)
+                let schemaNode = xmlDoc.getElementsByTagName("Schema")[0];
+                if (!schemaNode) schemaNode = xmlDoc.getElementsByTagName("schema")[0];
+                const schema = schemaNode ? schemaNode.textContent.trim() : "CA";
+
+                // Check properties (EKID, PackageLockList) with case-insensitive robust tags
+                let ekid = "1";
+                let packageLockList = "";
+                let propertyNodes = xmlDoc.getElementsByTagName("Property");
+                if (!propertyNodes || propertyNodes.length === 0) {
+                    propertyNodes = xmlDoc.getElementsByTagName("property");
+                }
+                if (propertyNodes) {
+                    for (let i = 0; i < propertyNodes.length; i++) {
+                        const name = propertyNodes[i].getAttribute("name") || propertyNodes[i].getAttribute("Name");
+                        const val = propertyNodes[i].getAttribute("value") || propertyNodes[i].getAttribute("Value");
+                        if (name === "EKID") ekid = val || "1";
+                        if (name === "PackageLockList") packageLockList = val || "";
+                    }
+                }
+
+                console.log("DCM Metadata Extracted -> Schema:", schema, "EKID:", ekid, "PackageLockList:", packageLockList);
+
+                // Get Vertices raw stream
+                let verticesNode = xmlDoc.getElementsByTagName("Vertices")[0];
+                if (!verticesNode) verticesNode = xmlDoc.getElementsByTagName("vertices")[0];
+                if (!verticesNode) throw new Error("XML 中缺少 Vertices 顶点定义节点");
+                
+                const vertexCount = parseInt(verticesNode.getAttribute("vertex_count") || verticesNode.getAttribute("Vertex_count") || "0", 10);
+                const checkValueStr = verticesNode.getAttribute("check_value") || verticesNode.getAttribute("Check_value") || "";
+                const checkValue = checkValueStr ? parseInt(checkValueStr, 10) : 0;
+                const hasCheckValue = !!checkValueStr;
+                const verticesBase64 = verticesNode.textContent.trim();
+
+                console.log("Vertex params -> vertexCount:", vertexCount, "checkValue:", checkValue, "hasCheckValue:", hasCheckValue, "base64Len:", verticesBase64.length);
+
+                // Get Facets raw stream
+                let facetsNode = xmlDoc.getElementsByTagName("Facets")[0];
+                if (!facetsNode) facetsNode = xmlDoc.getElementsByTagName("facets")[0];
+                if (!facetsNode) throw new Error("XML 中缺少 Facets 面片定义节点");
+
+                const facetCount = parseInt(facetsNode.getAttribute("facet_count") || facetsNode.getAttribute("Facet_count") || "0", 10);
+                const facetsBase64 = facetsNode.textContent.trim();
+                const colorAttr = facetsNode.getAttribute("color") || facetsNode.getAttribute("Color");
+                
+                meshColorInfo.hasColor = colorAttr ? true : false;
+                meshColorInfo.colorVal = colorAttr ? parseInt(colorAttr, 10) : 0;
+
+                // Call WASM C++ bridge directly using raw Base64 strings to avoid UTF-8 string conversion bugs
+                loadingText.innerText = "调用 WebAssembly 进行 Blowfish 高速解密与面片还原...";
+                
+                // Decode Vertices (Use robust default empty string for strings to prevent Embind BindingErrors)
+                const verticesView = dcmDecoder.decodeVertices(
+                    verticesBase64 || "",
+                    schema || "",
+                    ekid || "1",
+                    packageLockList || "",
+                    vertexCount,
+                    checkValue,
+                    hasCheckValue
+                );
+
+                if (!verticesView) {
+                    throw new Error("WASM 顶点解密或 Adler32 校验失败！加密密钥不正确或文件损坏。");
+                }
+
+                // Clone views out of WASM heap instantly to prevent memory detachment during subsequent WASM allocations
+                decodedVerticesArray = new Float32Array(verticesView);
+
+                // Decode Facets
+                const indicesView = dcmDecoder.decodeFacets(facetsBase64 || "", facetCount);
+                decodedIndicesArray = new Uint32Array(indicesView);
+
+                // Optional UV Decoding
+                decodedUVsArray = null;
+                let perVertexUvNode = xmlDoc.getElementsByTagName("PerVertexTextureCoord")[0];
+                if (!perVertexUvNode) perVertexUvNode = xmlDoc.getElementsByTagName("perVertexTextureCoord")[0];
+                if (perVertexUvNode) {
+                    loadingText.innerText = "检测到纹理映射坐标，正在进行 UV 映射解包...";
+                    const uvEncodedCount = parseInt(perVertexUvNode.getAttribute("Base64EncodedBytes") || perVertexUvNode.getAttribute("base64EncodedBytes") || "0", 10);
+                    const uvKey = perVertexUvNode.getAttribute("Key") || perVertexUvNode.getAttribute("key") || "";
+                    const uvBase64 = perVertexUvNode.textContent.trim();
+
+                    const uvsView = dcmDecoder.decodeUVs(
+                        uvBase64 || "",
+                        schema || "",
+                        ekid || "1",
+                        packageLockList || "",
+                        uvKey || "",
+                        uvEncodedCount,
+                        vertexCount
+                    );
+                    if (uvsView) {
+                        decodedUVsArray = new Float32Array(uvsView);
+                    }
+                }
+
+                // 4. Update Three.js viewport
+                loadingText.innerText = "还原几何体并挂载 3D 渲染器...";
+                renderMesh(decodedVerticesArray, decodedIndicesArray);
+
+                // Update UI metadata panel
+                const elapsed = (performance.now() - startTime).toFixed(1);
+                document.getElementById('meta-filename').innerText = file.name;
+                document.getElementById('meta-schema').innerText = schema + (schema === "CE" ? " (Blowfish 加密)" : " (未加密)");
+                document.getElementById('meta-vertices').innerText = vertexCount.toLocaleString();
+                document.getElementById('meta-facets').innerText = facetCount.toLocaleString();
+                document.getElementById('meta-time').innerText = elapsed + " ms";
+
+                document.getElementById('info-card').style.display = 'block';
+
+                // Enable action buttons
+                document.getElementById('btn-export-stl').disabled = false;
+                document.getElementById('btn-export-obj').disabled = false;
+                document.getElementById('btn-export-ply').disabled = false;
+
+                loadingOverlay.classList.remove('loading-active');
+
+            } catch (err) {
+                console.error(err);
+                loadingOverlay.classList.remove('loading-active');
+                alert("转换出错: " + err.message);
+            }
+        }
+
+        // Render geometry inside Three.js
+        function renderMesh(vertices, indices) {
+            if (currentMeshObject) {
+                scene.remove(currentMeshObject);
+                currentMeshObject.geometry.dispose();
+                if (currentMeshObject.material.dispose) currentMeshObject.material.dispose();
+            }
+
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+            geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+            geometry.computeVertexNormals();
+
+            // Handle mesh colors
+            let material;
+            if (meshColorInfo.hasColor) {
+                // Decode single base color
+                const r = ((meshColorInfo.colorVal >> 16) & 0xFF) / 255;
+                const g = ((meshColorInfo.colorVal >> 8) & 0xFF) / 255;
+                const b = (meshColorInfo.colorVal & 0xFF) / 255;
+                material = new THREE.MeshStandardMaterial({
+                    color: new THREE.Color(r, g, b),
+                    roughness: 0.5,
+                    metalness: 0.1,
+                    side: THREE.DoubleSide
+                });
+            } else {
+                material = new THREE.MeshStandardMaterial({
+                    color: 0xe0e0e0,
+                    roughness: 0.5,
+                    metalness: 0.1,
+                    side: THREE.DoubleSide
+                });
+            }
+
+            currentMeshObject = new THREE.Mesh(geometry, material);
+            scene.add(currentMeshObject);
+
+            // Compute bounding box to center camera automatically
+            geometry.computeBoundingBox();
+            const boundingBox = geometry.boundingBox;
+            const center = new THREE.Vector3();
+            boundingBox.getCenter(center);
+            
+            // Offset geometry to center
+            geometry.translate(-center.x, -center.y, -center.z);
+            
+            // Adjust camera position to fit geometry bounds
+            const size = new THREE.Vector3();
+            boundingBox.getSize(size);
+            const maxDim = Math.max(size.x, size.y, size.z);
+            
+            camera.position.set(0, maxDim * 0.8, maxDim * 1.5);
+            camera.lookAt(0, 0, 0);
+            controls.target.set(0, 0, 0);
+            controls.update();
+        }
+
+        // Export listeners
+        // Build exports directly in JS to avoid WASM heap access issues in modularized builds
+        document.getElementById('btn-export-stl').addEventListener('click', () => {
+            if (!decodedVerticesArray || !decodedIndicesArray) return;
+
+            // Binary STL format: 80-byte header + uint32 tri count + 50 bytes per triangle
+            const triCount = decodedIndicesArray.length / 3;
+            const totalSize = 80 + 4 + triCount * 50;
+            const buffer = new ArrayBuffer(totalSize);
+            const view = new DataView(buffer);
+
+            // 80-byte header (zeros)
+            view.setUint32(80, triCount, true);
+
+            let offset = 84;
+            for (let i = 0; i < triCount; i++) {
+                const i0 = decodedIndicesArray[i * 3] * 3;
+                const i1 = decodedIndicesArray[i * 3 + 1] * 3;
+                const i2 = decodedIndicesArray[i * 3 + 2] * 3;
+
+                // Normal (0,0,0) - 12 bytes
+                view.setFloat32(offset, 0, true); offset += 4;
+                view.setFloat32(offset, 0, true); offset += 4;
+                view.setFloat32(offset, 0, true); offset += 4;
+
+                // Vertex 1 - 12 bytes
+                view.setFloat32(offset, decodedVerticesArray[i0], true); offset += 4;
+                view.setFloat32(offset, decodedVerticesArray[i0 + 1], true); offset += 4;
+                view.setFloat32(offset, decodedVerticesArray[i0 + 2], true); offset += 4;
+
+                // Vertex 2 - 12 bytes
+                view.setFloat32(offset, decodedVerticesArray[i1], true); offset += 4;
+                view.setFloat32(offset, decodedVerticesArray[i1 + 1], true); offset += 4;
+                view.setFloat32(offset, decodedVerticesArray[i1 + 2], true); offset += 4;
+
+                // Vertex 3 - 12 bytes
+                view.setFloat32(offset, decodedVerticesArray[i2], true); offset += 4;
+                view.setFloat32(offset, decodedVerticesArray[i2 + 1], true); offset += 4;
+                view.setFloat32(offset, decodedVerticesArray[i2 + 2], true); offset += 4;
+
+                // Attribute byte count - 2 bytes
+                view.setUint16(offset, 0, true); offset += 2;
+            }
+
+            triggerDownload(new Blob([buffer], { type: 'application/octet-stream' }), activeFilename + ".stl");
+        });
+
+        document.getElementById('btn-export-ply').addEventListener('click', () => {
+            if (!decodedVerticesArray || !decodedIndicesArray) return;
+
+            const vertCount = decodedVerticesArray.length / 3;
+            const triCount = decodedIndicesArray.length / 3;
+            const hasColor = meshColorInfo.hasColor;
+            const colorVal = meshColorInfo.colorVal;
+
+            let header = "ply\nformat ascii 1.0\n";
+            header += "element vertex " + vertCount + "\n";
+            header += "property float x\nproperty float y\nproperty float z\n";
+            if (hasColor) {
+                header += "property uchar red\nproperty uchar green\nproperty uchar blue\n";
+            }
+            header += "element face " + triCount + "\n";
+            header += "property list uchar int vertex_indices\n";
+            header += "end_header\n";
+
+            let body = "";
+            for (let i = 0; i < vertCount; i++) {
+                body += decodedVerticesArray[i * 3] + " " + decodedVerticesArray[i * 3 + 1] + " " + decodedVerticesArray[i * 3 + 2];
+                if (hasColor) {
+                    body += " " + ((colorVal >> 16) & 0xFF) + " " + ((colorVal >> 8) & 0xFF) + " " + (colorVal & 0xFF);
+                }
+                body += "\n";
+            }
+            for (let i = 0; i < triCount; i++) {
+                body += "3 " + decodedIndicesArray[i * 3] + " " + decodedIndicesArray[i * 3 + 1] + " " + decodedIndicesArray[i * 3 + 2] + "\n";
+            }
+
+            triggerDownload(new Blob([header + body], { type: 'text/plain' }), activeFilename + ".ply");
+        });
+
+        document.getElementById('btn-export-obj').addEventListener('click', () => {
+            if (!decodedVerticesArray || !decodedIndicesArray) return;
+
+            const vertCount = decodedVerticesArray.length / 3;
+            const triCount = decodedIndicesArray.length / 3;
+            const hasUVs = decodedUVsArray && decodedUVsArray.length > 0;
+
+            let obj = "# Open3SDCM WebAssembly Export\no mesh\n";
+
+            for (let i = 0; i < vertCount; i++) {
+                obj += "v " + decodedVerticesArray[i * 3] + " " + decodedVerticesArray[i * 3 + 1] + " " + decodedVerticesArray[i * 3 + 2] + "\n";
+            }
+
+            if (hasUVs) {
+                const uvCount = decodedUVsArray.length / 2;
+                for (let i = 0; i < uvCount; i++) {
+                    const u = decodedUVsArray[i * 2];
+                    const v = 1.0 - decodedUVsArray[i * 2 + 1];
+                    obj += "vt " + u + " " + v + "\n";
+                }
+            }
+
+            for (let i = 0; i < triCount; i++) {
+                const v1 = decodedIndicesArray[i * 3] + 1;
+                const v2 = decodedIndicesArray[i * 3 + 1] + 1;
+                const v3 = decodedIndicesArray[i * 3 + 2] + 1;
+                if (hasUVs) {
+                    const uv1 = i * 3 + 1;
+                    const uv2 = i * 3 + 2;
+                    const uv3 = i * 3 + 3;
+                    obj += "f " + v1 + "/" + uv1 + " " + v2 + "/" + uv2 + " " + v3 + "/" + uv3 + "\n";
+                } else {
+                    obj += "f " + v1 + " " + v2 + " " + v3 + "\n";
+                }
+            }
+
+            triggerDownload(new Blob([obj], { type: 'text/plain' }), activeFilename + ".obj");
+        });
+
+        function triggerDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>
